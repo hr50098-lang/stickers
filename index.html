@@ -119,11 +119,11 @@
       <input id="count" type="number" inputmode="numeric" min="1" max="200" step="1" value="20">
     </div>
     <div id="sizeBox" hidden>
-      <label>مقاس الاستيكر بالمليمتر</label>
+      <label>مقاس الاستيكر بالسنتيمتر</label>
       <div class="row">
-        <div class="fld"><input id="sw" type="number" inputmode="decimal" min="5" max="400" step="1" value="50" aria-label="العرض"><span>عرض</span></div>
+        <div class="fld"><input id="sw" type="number" inputmode="decimal" min="0.5" max="40" step="0.1" value="5" aria-label="العرض"><span>عرض سم</span></div>
         <span class="x">×</span>
-        <div class="fld"><input id="sh" type="number" inputmode="decimal" min="5" max="400" step="1" value="30" aria-label="الطول"><span>طول</span></div>
+        <div class="fld"><input id="sh" type="number" inputmode="decimal" min="0.5" max="40" step="0.1" value="3" aria-label="الطول"><span>طول سم</span></div>
       </div>
     </div>
   </section>
@@ -370,8 +370,8 @@
     img: null,
     mode: 'count',
     count: 20,
-    sizeW: 50,
-    sizeH: 30,
+    sizeW: 5,      // centimetres in the UI
+    sizeH: 3,
     paper: 'A4',
     landscape: false,
     margin: 8,
@@ -394,7 +394,11 @@
     var v = Math.round(n * 10) / 10;
     return (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
   }
-  function num(el) { var v = parseFloat(el.value); return isFinite(v) ? v : null; }
+  function cm(mm) {
+    var v = Math.round(mm / 10 * 100) / 100;
+    return (Math.abs(v - Math.round(v)) < 0.005 ? String(Math.round(v)) : String(v));
+  }
+  function num(el) { var v = parseFloat(String(el.value).replace(/[،,٫]/g, '.')); return isFinite(v) ? v : null; }
 
   // ---------- image loading ----------
   function loadFile(file) {
@@ -457,8 +461,8 @@
     els[k].addEventListener('input', function () {
       var v = num(els[k]);
       if (k === 'count') { if (v && v >= 1) state.count = Math.min(200, Math.round(v)); }
-      else if (k === 'sw') { if (v && v >= 5) state.sizeW = v; }
-      else if (k === 'sh') { if (v && v >= 5) state.sizeH = v; }
+      else if (k === 'sw') { if (v && v >= 0.5) state.sizeW = v; }
+      else if (k === 'sh') { if (v && v >= 0.5) state.sizeH = v; }
       else if (k === 'margin') { if (v !== null && v >= 0) state.margin = v; }
       else if (k === 'gap') { if (v !== null && v >= 0) state.gap = v; }
       update();
@@ -481,7 +485,8 @@
       paper: state.paper, landscape: state.landscape,
       margin: state.margin, gap: state.gap,
       imgW: state.img.naturalWidth, imgH: state.img.naturalHeight,
-      mode: state.mode, count: state.count, sizeW: state.sizeW, sizeH: state.sizeH
+      mode: state.mode, count: state.count,
+      sizeW: state.sizeW * 10, sizeH: state.sizeH * 10
     });
     state.lay = lay;
 
@@ -493,7 +498,7 @@
       return;
     }
 
-    els.sum.textContent = fmt(lay.count) + ' استيكر · ' + fmt(lay.stickerW) + ' × ' + fmt(lay.stickerH) + ' مم';
+    els.sum.textContent = fmt(lay.count) + ' استيكر · ' + cm(lay.stickerW) + ' × ' + cm(lay.stickerH) + ' سم';
     els.sub.textContent = fmt(lay.cols) + ' في العرض × ' + fmt(lay.rows) + ' في الطول';
     els.btnPdf.disabled = false; els.btnPrint.disabled = false;
     draw(lay);
@@ -618,8 +623,8 @@
       els.ph.hidden = true; els.thumb.hidden = false;
       var parts = d.split(':');
       if (parts[0] === 'size') {
-        var m = (parts[1] || '50x30').split('x');
-        state.mode = 'size'; state.sizeW = parseFloat(m[0]) || 50; state.sizeH = parseFloat(m[1]) || 30;
+        var m = (parts[1] || '5x3').split('x');
+        state.mode = 'size'; state.sizeW = parseFloat(m[0]) || 5; state.sizeH = parseFloat(m[1]) || 3;
         els.sw.value = state.sizeW; els.sh.value = state.sizeH;
         els.countBox.hidden = true; els.sizeBox.hidden = false;
         setSeg(els.modeSeg, 'data-mode', 'size');
