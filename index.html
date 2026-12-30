@@ -3658,10 +3658,10 @@ var qrcode = function() {
     cv.height = Math.round(PH * scale);
 
     var x = cv.getContext('2d');
-    x.setTransform(scale, 0, 0, scale, 0, 0);
-    x.clearRect(0, 0, PW, PH);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, cv.width, cv.height);
     x.fillStyle = '#fff';
-    x.fillRect(0, 0, PW, PH);
+    x.fillRect(0, 0, PW * scale, PH * scale);
 
     for (var i = 0; i < plan.length; i++) {
       x.save();
@@ -3672,7 +3672,7 @@ var qrcode = function() {
     if (!state.cut) return;
 
     x.strokeStyle = 'rgba(16,20,24,.34)';
-    x.lineWidth = 1 / scale;
+    x.lineWidth = 1;
 
     if (state.cutStyle === 'straight') {
       var L = cutLines();
