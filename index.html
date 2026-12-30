@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f5f7">
+<title>استيكرات</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23101418'/%3E%3Crect x='14' y='14' width='36' height='36' rx='6' fill='none' stroke='white' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#fff; --ink:#101418; --muted:#6b7280; --line:#e5e7eb;
+    --accent:#101418; --accent-ink:#fff; --soft:#f0f1f3;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:"Cairo",system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;
+    font-size:16px; line-height:1.5;
+  }
+  main{max-width:520px;margin:0 auto;padding:16px 14px 120px}
+  header{display:flex;align-items:center;justify-content:space-between;padding:4px 2px 14px}
+  h1{font-size:20px;font-weight:700;margin:0;letter-spacing:-.2px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:12px}
+
+  /* upload */
+  .upload{display:flex;align-items:center;justify-content:center;min-height:132px;cursor:pointer;
+    border-style:dashed;border-width:1.5px;background:#fbfbfc;transition:border-color .15s,background .15s}
+  .upload:active{background:#f5f6f8}
+  .ph{display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--muted);font-weight:600}
+  .ph svg{width:34px;height:34px;stroke:var(--muted);fill:none;stroke-width:1.6}
+  .thumb{display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px}
+  .thumb img{width:76px;height:76px;object-fit:contain;border-radius:10px;background:#f4f5f7;border:1px solid var(--line)}
+  .thumb .t{font-weight:600;color:var(--muted);font-size:14px}
+  [hidden]{display:none !important}
+
+  /* segmented */
+  .seg{display:flex;background:var(--soft);border-radius:14px;padding:4px;margin-bottom:12px;gap:4px}
+  .seg button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;
+    padding:10px 6px;border-radius:11px;cursor:pointer;transition:.15s}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(16,20,24,.12)}
+
+  /* fields */
+  .fields{padding:14px 16px 16px}
+  label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:8px}
+  input[type=number]{width:100%;border:1px solid var(--line);border-radius:12px;background:#fbfbfc;
+    padding:12px 14px;font:inherit;font-weight:700;font-size:19px;color:var(--ink);text-align:center;
+    -moz-appearance:textfield}
+  input[type=number]:focus{outline:2px solid #10141822;border-color:#c9ccd1}
+  input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  .row{display:flex;align-items:center;gap:10px}
+  .row .x{color:var(--muted);font-weight:700;font-size:18px}
+  .fld{flex:1;position:relative}
+  .fld span{position:absolute;top:calc(50% - 9px);left:12px;font-size:11px;font-weight:700;color:var(--muted);pointer-events:none}
+
+  /* result + preview */
+  .result{padding:14px 14px 12px}
+  .sum{font-weight:700;font-size:17px;margin-bottom:2px}
+  .sub{font-size:13px;color:var(--muted);font-weight:600;margin-bottom:12px}
+  .sheetwrap{background:var(--soft);border-radius:12px;padding:12px;display:flex;justify-content:center}
+  canvas{display:block;max-width:100%;background:#fff;border-radius:3px;box-shadow:0 1px 4px rgba(16,20,24,.16)}
+  .empty{color:var(--muted);font-weight:600;font-size:14px;padding:34px 0;text-align:center}
+
+  /* settings */
+  .settings{padding:0}
+  .settings summary{list-style:none;cursor:pointer;padding:15px 16px;font-weight:600;font-size:15px;
+    display:flex;align-items:center;justify-content:space-between}
+  .settings summary::-webkit-details-marker{display:none}
+  .settings summary::after{content:"";width:8px;height:8px;border-right:2px solid #9aa1ab;border-bottom:2px solid #9aa1ab;
+    transform:rotate(45deg) translateY(-2px);transition:transform .15s}
+  .settings[open] summary::after{transform:rotate(-135deg) translateY(-2px)}
+  .settings .body{padding:0 16px 16px;display:grid;gap:14px}
+  .seg.mini{padding:3px;margin:0}
+  .seg.mini button{padding:8px 4px;font-size:14px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .two input[type=number]{font-size:17px;padding:10px}
+  .check{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:15px}
+  .check input{width:22px;height:22px;accent-color:#101418}
+
+  /* bar */
+  .bar{position:fixed;right:0;left:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top,var(--bg) 62%,rgba(244,245,247,0));display:flex;gap:10px;
+    max-width:520px;margin:0 auto}
+  .bar button{font:inherit;font-weight:700;border-radius:14px;border:1px solid transparent;cursor:pointer;
+    padding:14px 10px;transition:.15s}
+  .bar .primary{flex:2;background:var(--accent);color:var(--accent-ink)}
+  .bar .ghost{flex:1;background:#fff;border-color:var(--line);color:var(--ink)}
+  .bar button:disabled{opacity:.4;cursor:default}
+  .hint{text-align:center;color:var(--muted);font-size:12px;font-weight:600;margin:14px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>استيكرات</h1></header>
+
+  <section class="card upload" id="drop">
+    <input type="file" id="file" accept="image/*" hidden>
+    <div class="ph" id="ph">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+      <span>ارفع الصورة</span>
+    </div>
+    <div class="thumb" id="thumb" hidden>
+      <img id="thumbImg" alt="">
+      <span class="t">تغيير الصورة</span>
+    </div>
+  </section>
+
+  <div class="seg" id="modeSeg">
+    <button data-mode="count" class="on">بالعدد</button>
+    <button data-mode="size">بالمقاس</button>
+  </div>
+
+  <section class="card fields">
+    <div id="countBox">
+      <label for="count">عدد الاستيكرات في الورقة</label>
+      <input id="count" type="number" inputmode="numeric" min="1" max="200" step="1" value="20">
+    </div>
+    <div id="sizeBox" hidden>
+      <label>مقاس الاستيكر بالمليمتر</label>
+      <div class="row">
+        <div class="fld"><input id="sw" type="number" inputmode="decimal" min="5" max="400" step="1" value="50" aria-label="العرض"><span>عرض</span></div>
+        <span class="x">×</span>
+        <div class="fld"><input id="sh" type="number" inputmode="decimal" min="5" max="400" step="1" value="30" aria-label="الطول"><span>طول</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card result">
+    <div class="sum" id="sum">—</div>
+    <div class="sub" id="sub"></div>
+    <div class="sheetwrap"><canvas id="cv" hidden></canvas><div class="empty" id="empty">ارفع الصورة الأول</div></div>
+  </section>
+
+  <details class="card settings">
+    <summary>إعدادات</summary>
+    <div class="body">
+      <div>
+        <label>مقاس الورق</label>
+        <div class="seg mini" id="paperSeg">
+          <button data-paper="A4" class="on">A4</button>
+          <button data-paper="A3">A3</button>
+        </div>
+      </div>
+      <div>
+        <label>اتجاه الورقة</label>
+        <div class="seg mini" id="orientSeg">
+          <button data-land="0" class="on">طولي</button>
+          <button data-land="1">عرضي</button>
+        </div>
+      </div>
+      <div class="two">
+        <div><label for="margin">الهامش (مم)</label><input id="margin" type="number" inputmode="decimal" min="0" max="50" step="1" value="8"></div>
+        <div><label for="gap">المسافة بين الاستيكرات (مم)</label><input id="gap" type="number" inputmode="decimal" min="0" max="50" step="1" value="3"></div>
+      </div>
+      <label class="check">خطوط القص <input id="cut" type="checkbox" checked></label>
+    </div>
+  </details>
+
+  <p class="hint">اطبع <span dir="ltr">100%</span> من غير تصغير</p>
+
+  <div class="bar">
+    <button id="btnPdf" class="primary" disabled>تحميل PDF</button>
+    <button id="btnPrint" class="ghost" disabled>طباعة</button>
+  </div>
+</main>
+<script>
+/* Sticker sheet layout engine — pure logic, no DOM.
+   Units: millimetres in, millimetres out. PDF output uses points (1mm = 72/25.4 pt). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.StickerEngine = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var PT_PER_MM = 72 / 25.4;
+  var PAPERS = { A4: { w: 210, h: 297 }, A3: { w: 297, h: 420 } };
+
+  function round3(v) { return Math.round(v * 1000) / 1000; }
+
+  /* opt = {
+       paper: 'A4'|'A3', landscape: bool,
+       margin: mm, gap: mm,
+       imgW, imgH: natural pixel size (for aspect only),
+       mode: 'count'|'size',
+       count: N,            // mode 'count'
+       sizeW, sizeH: mm     // mode 'size'
+     }
+     returns { paperW, paperH, stickerW, stickerH, cols, rows, count,
+               cells:[{x,y,w,h}], images:[{x,y,w,h}] }  (top-left origin, mm) */
+  function computeLayout(opt) {
+    var p = PAPERS[opt.paper] || PAPERS.A4;
+    var paperW = opt.landscape ? p.h : p.w;
+    var paperH = opt.landscape ? p.w : p.h;
+
+    var margin = Math.max(0, Number(opt.margin) || 0);
+    var gap = Math.max(0, Number(opt.gap) || 0);
+    var W = paperW - 2 * margin;
+    var H = paperH - 2 * margin;
+    if (W <= 0 || H <= 0) return null;
+
+    var aspect = (opt.imgW > 0 && opt.imgH > 0) ? opt.imgW / opt.imgH : 1;
+
+    var cols, rows, cellW, cellH, stickerW, stickerH, count, used;
+
+    if (opt.mode === 'count') {
+      count = Math.max(1, Math.round(Number(opt.count) || 1));
+      var best = null;
+      for (var c = 1; c <= count; c++) {
+        var r = Math.ceil(count / c);
+        var cw = (W - (c - 1) * gap) / c;
+        var ch = (H - (r - 1) * gap) / r;
+        if (cw <= 0 || ch <= 0) continue;
+        var w, h;
+        if (cw / ch > aspect) { h = ch; w = ch * aspect; } else { w = cw; h = cw / aspect; }
+        if (w <= 0 || h <= 0) continue;
+        var area = w * h;
+        var exact = (c * r === count) ? 1 : 0;
+        if (!best || area > best.area + 1e-9 || (Math.abs(area - best.area) <= 1e-9 && exact > best.exact)) {
+          best = { cols: c, rows: r, w: w, h: h, area: area, exact: exact };
+        }
+      }
+      if (!best) return null;
+      cols = best.cols; rows = best.rows;
+      cellW = best.w; cellH = best.h;      // sticker is the image, cell is the same box
+      stickerW = best.w; stickerH = best.h;
+      used = count;
+    } else {
+      stickerW = Number(opt.sizeW) || 0;
+      stickerH = Number(opt.sizeH) || 0;
+      if (stickerW <= 0 || stickerH <= 0) return null;
+      cols = Math.floor((W + gap) / (stickerW + gap));
+      rows = Math.floor((H + gap) / (stickerH + gap));
+      if (cols < 1 || rows < 1) return { paperW: paperW, paperH: paperH, cols: 0, rows: 0, count: 0, cells: [], images: [], stickerW: stickerW, stickerH: stickerH, cellW: stickerW, cellH: stickerH, tooBig: true };
+      cellW = stickerW; cellH = stickerH;
+      used = cols * rows;
+      count = used;
+    }
+
+    var gridW = cols * cellW + (cols - 1) * gap;
+    var gridH = rows * cellH + (rows - 1) * gap;
+    var x0 = (paperW - gridW) / 2;
+    var y0 = (paperH - gridH) / 2;
+
+    var cells = [], images = [];
+    for (var i = 0; i < used; i++) {
+      var cc = i % cols, rr = Math.floor(i / cols);
+      var xoff = 0;
+      if (opt.mode === 'count' && rr === rows - 1) {
+        var k = used - (rows - 1) * cols;      // items in a short last row
+        if (k > 0 && k < cols) xoff = (cols - k) * (cellW + gap) / 2;
+      }
+      var cx = x0 + cc * (cellW + gap) + xoff;
+      var cy = y0 + rr * (cellH + gap);
+      cells.push({ x: round3(cx), y: round3(cy), w: round3(cellW), h: round3(cellH) });
+      if (opt.mode === 'count') {
+        images.push({ x: round3(cx), y: round3(cy), w: round3(cellW), h: round3(cellH) });
+      } else {
+        // fit the picture inside the cell, keeping its proportions
+        var iw, ih;
+        if (cellW / cellH > aspect) { ih = cellH; iw = cellH * aspect; } else { iw = cellW; ih = cellW / aspect; }
+        images.push({
+          x: round3(cx + (cellW - iw) / 2),
+          y: round3(cy + (cellH - ih) / 2),
+          w: round3(iw), h: round3(ih)
+        });
+      }
+    }
+
+    return {
+      paperW: paperW, paperH: paperH,
+      cellW: round3(cellW), cellH: round3(cellH),
+      stickerW: round3(stickerW), stickerH: round3(stickerH),
+      cols: cols, rows: rows, count: cells.length,
+      cells: cells, images: images,
+      tooBig: false
+    };
+  }
+
+  // ---- PDF writing ------------------------------------------------------
+  function bytesOf(str) {
+    var a = new Uint8Array(str.length);
+    for (var i = 0; i < str.length; i++) a[i] = str.charCodeAt(i) & 0xff;
+    return a;
+  }
+  function concat(chunks) {
+    var n = 0, i;
+    for (i = 0; i < chunks.length; i++) n += chunks[i].length;
+    var out = new Uint8Array(n), o = 0;
+    for (i = 0; i < chunks.length; i++) { out.set(chunks[i], o); o += chunks[i].length; }
+    return out;
+  }
+  function f(v) { return (Math.round(v * 1000) / 1000).toString(); }
+
+  /* input = { paperW, paperH (mm), cells, images, jpeg (Uint8Array), imgW, imgH,
+              cutLines: bool, cutLineMm: mm } */
+  function buildPdf(input) {
+    var PW = input.paperW * PT_PER_MM;
+    var PH = input.paperH * PT_PER_MM;
+    var cut = input.cutLines !== false;
+    var lineW = (input.cutLineMm || 0.15) * PT_PER_MM;
+
+    var cs = '';
+    for (var j = 0; j < input.images.length; j++) {
+      var im = input.images[j];
+      var ix = im.x * PT_PER_MM;
+      var iy = (input.paperH - im.y - im.h) * PT_PER_MM;
+      cs += 'q ' + f(im.w * PT_PER_MM) + ' 0 0 ' + f(im.h * PT_PER_MM) + ' ' + f(ix) + ' ' + f(iy) + ' cm /Im0 Do Q\n';
+    }
+    if (cut && input.cells && input.cells.length) {
+      cs += 'q 0.6 G ' + f(lineW) + ' w\n';
+      for (var i = 0; i < input.cells.length; i++) {
+        var c = input.cells[i];
+        var x = c.x * PT_PER_MM;
+        var y = (input.paperH - c.y - c.h) * PT_PER_MM;
+        cs += f(x) + ' ' + f(y) + ' ' + f(c.w * PT_PER_MM) + ' ' + f(c.h * PT_PER_MM) + ' re S\n';
+      }
+      cs += 'Q\n';
+    }
+
+    var contentBytes = bytesOf(cs);
+    var head = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
+    var objs = [];
+    objs[1] = bytesOf('<< /Type /Catalog /Pages 2 0 R >>');
+    objs[2] = bytesOf('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    objs[3] = bytesOf('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + f(PW) + ' ' + f(PH) + '] ' +
+      '/Resources << /XObject << /Im0 5 0 R >> /ProcSet [/PDF /ImageC] >> /Contents 4 0 R >>');
+    objs[4] = concat([bytesOf('<< /Length ' + contentBytes.length + ' >>\nstream\n'), contentBytes, bytesOf('\nendstream')]);
+    objs[5] = concat([
+      bytesOf('<< /Type /XObject /Subtype /Image /Width ' + input.imgW + ' /Height ' + input.imgH +
+        ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + input.jpeg.length + ' >>\nstream\n'),
+      input.jpeg,
+      bytesOf('\nendstream')
+    ]);
+
+    var chunks = [bytesOf(head)];
+    var offset = head.length;
+    var offsets = [];
+    for (var k = 1; k <= 5; k++) {
+      offsets[k] = offset;
+      var pre = bytesOf(k + ' 0 obj\n');
+      var post = bytesOf('\nendobj\n');
+      chunks.push(pre, objs[k], post);
+      offset += pre.length + objs[k].length + post.length;
+    }
+    var xrefStart = offset;
+    var xref = 'xref\n0 6\n0000000000 65535 f \n';
+    for (var m = 1; m <= 5; m++) {
+      xref += ('0000000000' + offsets[m]).slice(-10) + ' 00000 n \n';
+    }
+    xref += 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xrefStart + '\n%%EOF\n';
+    chunks.push(bytesOf(xref));
+    return concat(chunks);
+  }
+
+  return { computeLayout: computeLayout, buildPdf: buildPdf, PAPERS: PAPERS, PT_PER_MM: PT_PER_MM };
+});
+
+</script>
+<script>
+/* Sticker sheet tool — UI, preview and PDF export. All work happens in the browser. */
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  var state = {
+    img: null,
+    mode: 'count',
+    count: 20,
+    sizeW: 50,
+    sizeH: 30,
+    paper: 'A4',
+    landscape: false,
+    margin: 8,
+    gap: 3,
+    cut: true,
+    lay: null
+  };
+
+  var els = {
+    file: $('file'), drop: $('drop'), ph: $('ph'), thumb: $('thumb'), thumbImg: $('thumbImg'),
+    modeSeg: $('modeSeg'), countBox: $('countBox'), sizeBox: $('sizeBox'),
+    count: $('count'), sw: $('sw'), sh: $('sh'),
+    sum: $('sum'), sub: $('sub'), cv: $('cv'), empty: $('empty'),
+    paperSeg: $('paperSeg'), orientSeg: $('orientSeg'),
+    margin: $('margin'), gap: $('gap'), cut: $('cut'),
+    btnPdf: $('btnPdf'), btnPrint: $('btnPrint')
+  };
+
+  function fmt(n) {
+    var v = Math.round(n * 10) / 10;
+    return (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+  }
+  function num(el) { var v = parseFloat(el.value); return isFinite(v) ? v : null; }
+
+  // ---------- image loading ----------
+  function loadFile(file) {
+    if (!file || !/^image\//.test(file.type)) return;
+    var url = URL.createObjectURL(file);
+    var im = new Image();
+    im.onload = function () {
+      state.img = im;
+      els.thumbImg.src = url;
+      els.ph.hidden = true;
+      els.thumb.hidden = false;
+      update();
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); };
+    im.src = url;
+  }
+
+  els.drop.addEventListener('click', function () { els.file.click(); });
+  els.file.addEventListener('change', function () { loadFile(els.file.files && els.file.files[0]); });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    els.drop.addEventListener(ev, function (e) { e.preventDefault(); });
+  });
+  els.drop.addEventListener('drop', function (e) {
+    e.preventDefault();
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    loadFile(f);
+  });
+
+  // ---------- controls ----------
+  function setSeg(seg, attr, match) {
+    Array.prototype.forEach.call(seg.querySelectorAll('button'), function (b) {
+      b.classList.toggle('on', b.getAttribute(attr) === match);
+    });
+  }
+
+  els.modeSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    state.mode = b.getAttribute('data-mode');
+    setSeg(els.modeSeg, 'data-mode', state.mode);
+    els.countBox.hidden = state.mode !== 'count';
+    els.sizeBox.hidden = state.mode !== 'size';
+    update();
+  });
+
+  els.paperSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    state.paper = b.getAttribute('data-paper');
+    setSeg(els.paperSeg, 'data-paper', state.paper);
+    update();
+  });
+
+  els.orientSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    state.landscape = b.getAttribute('data-land') === '1';
+    setSeg(els.orientSeg, 'data-land', state.landscape ? '1' : '0');
+    update();
+  });
+
+  ['count', 'sw', 'sh', 'margin', 'gap'].forEach(function (k) {
+    els[k].addEventListener('input', function () {
+      var v = num(els[k]);
+      if (k === 'count') { if (v && v >= 1) state.count = Math.min(200, Math.round(v)); }
+      else if (k === 'sw') { if (v && v >= 5) state.sizeW = v; }
+      else if (k === 'sh') { if (v && v >= 5) state.sizeH = v; }
+      else if (k === 'margin') { if (v !== null && v >= 0) state.margin = v; }
+      else if (k === 'gap') { if (v !== null && v >= 0) state.gap = v; }
+      update();
+    });
+  });
+  els.cut.addEventListener('change', function () { state.cut = els.cut.checked; update(); });
+
+  // ---------- compute + render ----------
+  function update() {
+    if (!state.img) {
+      state.lay = null;
+      els.cv.hidden = true; els.empty.hidden = false;
+      els.sum.textContent = '—'; els.sub.textContent = '';
+      els.btnPdf.disabled = true; els.btnPrint.disabled = true;
+      return;
+    }
+    els.empty.hidden = true; els.cv.hidden = false;
+
+    var lay = StickerEngine.computeLayout({
+      paper: state.paper, landscape: state.landscape,
+      margin: state.margin, gap: state.gap,
+      imgW: state.img.naturalWidth, imgH: state.img.naturalHeight,
+      mode: state.mode, count: state.count, sizeW: state.sizeW, sizeH: state.sizeH
+    });
+    state.lay = lay;
+
+    if (!lay || lay.tooBig || !lay.count) {
+      els.sum.textContent = 'المقاس أكبر من الورقة';
+      els.sub.textContent = '';
+      els.cv.hidden = true;
+      els.btnPdf.disabled = true; els.btnPrint.disabled = true;
+      return;
+    }
+
+    els.sum.textContent = fmt(lay.count) + ' استيكر · ' + fmt(lay.stickerW) + ' × ' + fmt(lay.stickerH) + ' مم';
+    els.sub.textContent = fmt(lay.cols) + ' في العرض × ' + fmt(lay.rows) + ' في الطول';
+    els.btnPdf.disabled = false; els.btnPrint.disabled = false;
+    draw(lay);
+  }
+
+  function draw(lay) {
+    var cv = els.cv;
+    var box = cv.parentElement.clientWidth - 24;
+    if (box < 80) box = 260;
+    var scale = box / lay.paperW;
+    var w = box, h = lay.paperH * scale;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    cv.style.width = w + 'px';
+    cv.style.height = h + 'px';
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+
+    var x = cv.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.clearRect(0, 0, w, h);
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, w, h);
+
+    for (var i = 0; i < lay.images.length; i++) {
+      var im = lay.images[i];
+      x.drawImage(state.img, im.x * scale, im.y * scale, im.w * scale, im.h * scale);
+    }
+    if (state.cut) {
+      x.strokeStyle = 'rgba(16,20,24,.28)';
+      x.lineWidth = 1;
+      for (var j = 0; j < lay.cells.length; j++) {
+        var c = lay.cells[j];
+        x.strokeRect(Math.round(c.x * scale) + .5, Math.round(c.y * scale) + .5,
+          Math.round(c.w * scale), Math.round(c.h * scale));
+      }
+    }
+  }
+
+  window.addEventListener('resize', function () { if (state.lay) draw(state.lay); });
+
+  // ---------- PDF ----------
+  function exportCanvas() {
+    var lay = state.lay;
+    var needW = Math.ceil(lay.stickerW / 25.4 * 300);
+    var srcW = state.img.naturalWidth, srcH = state.img.naturalHeight;
+    var targetW = Math.min(Math.max(needW, 240), 2400, srcW);
+    targetW = Math.max(1, Math.round(targetW));
+    var targetH = Math.max(1, Math.round(targetW * srcH / srcW));
+
+    var c = document.createElement('canvas');
+    c.width = targetW; c.height = targetH;
+    var x = c.getContext('2d');
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, targetW, targetH);
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(state.img, 0, 0, targetW, targetH);
+    return c;
+  }
+
+  function bytesFromDataUrl(url) {
+    var b = atob(url.split(',')[1]);
+    var a = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+    return a;
+  }
+
+  function buildBlob() {
+    var lay = state.lay;
+    var c = exportCanvas();
+    var jpeg = bytesFromDataUrl(c.toDataURL('image/jpeg', 0.92));
+    var bytes = StickerEngine.buildPdf({
+      paperW: lay.paperW, paperH: lay.paperH,
+      cells: lay.cells, images: lay.images,
+      jpeg: jpeg, imgW: c.width, imgH: c.height,
+      cutLines: state.cut
+    });
+    return new Blob([bytes], { type: 'application/pdf' });
+  }
+
+  els.btnPdf.addEventListener('click', function () {
+    if (!state.lay) return;
+    var blob = buildBlob();
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'stickers-' + state.lay.count + '.pdf';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  });
+
+  els.btnPrint.addEventListener('click', function () {
+    if (!state.lay) return;
+    var url = URL.createObjectURL(buildBlob());
+    var win = window.open(url, '_blank');
+    if (!win) { location.href = url; }
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  });
+
+  // ---------- self-test hook: ?d=count:20  or  ?d=size:50x30 ----------
+  (function demo() {
+    var q = new URLSearchParams(location.search);
+    var d = q.get('d');
+    if (!d) return;
+    var c = document.createElement('canvas');
+    c.width = 900; c.height = 600;
+    var x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 600);
+    x.fillStyle = '#0f766e';
+    x.beginPath(); x.arc(300, 300, 190, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#f8fafc';
+    x.font = 'bold 150px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('LOGO', 300, 305);
+    x.fillStyle = '#0f172a';
+    x.font = 'bold 96px sans-serif'; x.textAlign = 'left';
+    x.fillText('AL SHARQIA', 530, 300);
+    var im = new Image();
+    im.onload = function () {
+      state.img = im;
+      els.thumbImg.src = c.toDataURL('image/png');
+      els.ph.hidden = true; els.thumb.hidden = false;
+      var parts = d.split(':');
+      if (parts[0] === 'size') {
+        var m = (parts[1] || '50x30').split('x');
+        state.mode = 'size'; state.sizeW = parseFloat(m[0]) || 50; state.sizeH = parseFloat(m[1]) || 30;
+        els.sw.value = state.sizeW; els.sh.value = state.sizeH;
+        els.countBox.hidden = true; els.sizeBox.hidden = false;
+        setSeg(els.modeSeg, 'data-mode', 'size');
+      } else {
+        state.count = parseInt(parts[1], 10) || 20;
+        els.count.value = state.count;
+      }
+      if (q.get('land') === '1') { state.landscape = true; setSeg(els.orientSeg, 'data-land', '1'); }
+      if (q.get('nocut') === '1') { state.cut = false; els.cut.checked = false; }
+      if (q.get('open') === '1') { document.querySelector('details.settings').open = true; }
+      update();
+    };
+    im.src = c.toDataURL('image/png');
+  })();
+
+  update();
+})();
+
+</script>
+</body>
+</html>
