@@ -2537,6 +2537,7 @@ var qrcode = function() {
       boxW = Number(o.sizeW) || 0;
       boxH = Number(o.sizeH) || 0;
       if (boxW <= 0 || boxH <= 0) return null;
+      if (circle) { var side = Math.min(boxW, boxH); boxW = side; boxH = side; }   // a circle stays round
       cols = Math.floor((W + gap) / (boxW + gap));
       rows = Math.floor((H + gap) / (boxH + gap));
       if (cols < 1 || rows < 1) {
@@ -3141,9 +3142,40 @@ var qrcode = function() {
   }
 
   // ---------- paint one sticker into a context --------------------------
+  function coverRect(area, aspect) {
+    var a = aspect > 0 ? aspect : 1;
+    var w = Math.max(area.w, area.h * a);
+    var h = w / a;
+    return { x: area.x + (area.w - w) / 2, y: area.y + (area.h - h) / 2, w: w, h: h };
+  }
+
+  // circle and round crop the picture to the shape; the rest keep it whole
+  function artRect(W, H, item, content) {
+    var c = content || layoutContent(W, H, state.cutStyle, state.white, hasQR(), hasText(), state.textMm);
+    if (state.cutStyle === 'circle' || state.cutStyle === 'round') {
+      var area = { x: state.white, y: state.white, w: Math.max(1, W - 2 * state.white), h: Math.max(1, H - 2 * state.white) };
+      if (c.strip) area.h = Math.max(1, c.strip.y - state.white);
+      return coverRect(area, item.aspect);
+    }
+    return StickerEngine.fitArt(c.art, item.aspect, 0, 'rect');
+  }
+
   function paintSticker(ctx, W, H, s, item) {
     var c = layoutContent(W, H, state.cutStyle, state.white, hasQR(), hasText(), state.textMm);
-    var art = StickerEngine.fitArt(c.art, item.aspect, 0, 'rect');
+    var art = artRect(W, H, item, c);
+    var clipped = state.cutStyle === 'circle' || state.cutStyle === 'round';
+    if (clipped) {
+      ctx.save();
+      ctx.beginPath();
+      var f = state.white;
+      if (state.cutStyle === 'circle') {
+        ctx.ellipse((W / 2) * s, (H / 2) * s, Math.max(0.1, (W / 2 - f)) * s, Math.max(0.1, (H / 2 - f)) * s, 0, 0, Math.PI * 2);
+      } else {
+        var rr = Math.min(W, H) * StickerEngine.ROUND_R * s;
+        roundRect(ctx, f * s, f * s, (W - 2 * f) * s, (H - 2 * f) * s, Math.max(0, rr - f * s));
+      }
+      ctx.clip();
+    }
     if (art && item.img) ctx.drawImage(item.img, art.x * s, art.y * s, art.w * s, art.h * s);
 
     if (c.strip) {
@@ -3170,6 +3202,7 @@ var qrcode = function() {
         ctx.restore();
       }
     }
+    if (clipped) ctx.restore();
     return art;
   }
 
@@ -3178,7 +3211,7 @@ var qrcode = function() {
     var list = Array.prototype.slice.call(files || []).filter(function (f) { return /^image\//.test(f.type); });
     list.forEach(function (file) {
       var item = {
-        img: null, url: URL.createObjectURL(file),
+        img: null, url: URL.createObjectURL(file), file: file,
         count: state.items.length ? 1 : 20,
         mask: null, shape: null, contours: null, key: '', aspect: 1
       };
@@ -3355,7 +3388,46 @@ var qrcode = function() {
     el.appendChild(add);
   }
 
-  // ---------- saved sheets ----------
+  // ---------- saved sheets (IndexedDB: the original picture, never a downscale) ----------
+  function idbOpen() {
+    return new Promise(function (res, rej) {
+      var rq = indexedDB.open('stickers-db', 1);
+      rq.onupgradeneeded = function () { rq.result.createObjectStore('sheets', { keyPath: 'id' }); };
+      rq.onsuccess = function () { res(rq.result); };
+      rq.onerror = function () { rej(rq.error); };
+    });
+  }
+  function idbAll() {
+    return idbOpen().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction('sheets', 'readonly');
+        var rq = tx.objectStore('sheets').getAll();
+        rq.onsuccess = function () { res((rq.result || []).sort(function (a, b) { return b.ts - a.ts; })); };
+        rq.onerror = function () { rej(rq.error); };
+      });
+    }).catch(function () { return []; });
+  }
+  function idbPut(rec) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction('sheets', 'readwrite');
+        tx.objectStore('sheets').put(rec);
+        tx.oncomplete = function () { res(true); };
+        tx.onerror = function () { rej(tx.error); };
+      });
+    });
+  }
+  function idbDel(id) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (res) {
+        var tx = db.transaction('sheets', 'readwrite');
+        tx.objectStore('sheets').delete(id);
+        tx.oncomplete = function () { res(true); };
+        tx.onerror = function () { res(false); };
+      });
+    });
+  }
+
   function shrink(img, hasAlpha) {
     var max = 700;
     var w = img.naturalWidth, h = img.naturalHeight;
@@ -3389,39 +3461,34 @@ var qrcode = function() {
     var def = 'ورقة ' + d.getDate() + '/' + (d.getMonth() + 1);
     var name = window.prompt('اسم الورقة', def);
     if (!name) return;
-    var items = [];
-    for (var i = 0; i < state.items.length; i++) {
-      var it = state.items[i];
-      var data = shrink(it.img, !!(it.mask && it.mask.hasAlpha));
-      if (!data) continue;
-      items.push({ data: data, count: it.count });
-    }
-    var list = loadSheets();
-    list.unshift({ name: name, ts: Date.now(), items: items, s: snapshot() });
-    list = list.slice(0, 8);
-    while (!storeSheets(list) && list.length > 1) { list.pop(); storeSheets(list); }
-    renderSaved();
+    var items = state.items.map(function (it) {
+      return { count: it.count, blob: it.file || null, data: it.file ? null : it.url };
+    });
+    var rec = { id: 'sheet-' + Date.now(), name: name, ts: Date.now(), items: items, s: snapshot() };
+    idbPut(rec).then(function () { renderSaved(); }).catch(function () {
+      // last resort: keep the list working even if storage refuses
+      renderSaved();
+    });
   });
 
   function renderSaved() {
     var el = els.savedChips;
-    el.innerHTML = '';
-    loadSheets().forEach(function (sheet, idx) {
-      var b = document.createElement('button');
-      b.className = 'chip'; b.type = 'button';
-      b.textContent = sheet.name;
-      b.addEventListener('click', function () { openSheet(sheet); });
-      var x = document.createElement('span');
-      x.className = 'x'; x.textContent = '×';
-      x.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        var list = loadSheets();
-        list.splice(idx, 1);
-        storeSheets(list);
-        renderSaved();
+    idbAll().then(function (list) {
+      el.innerHTML = '';
+      list.forEach(function (sheet) {
+        var b = document.createElement('button');
+        b.className = 'chip'; b.type = 'button';
+        b.textContent = sheet.name;
+        b.addEventListener('click', function () { openSheet(sheet); });
+        var x = document.createElement('span');
+        x.className = 'x'; x.textContent = '×';
+        x.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          idbDel(sheet.id).then(renderSaved);
+        });
+        b.appendChild(x);
+        el.appendChild(b);
       });
-      b.appendChild(x);
-      el.appendChild(b);
     });
   }
 
@@ -3451,7 +3518,8 @@ var qrcode = function() {
     renderRows();
     var pending = sheet.items.length;
     sheet.items.forEach(function (rec) {
-      var item = { img: null, url: rec.data, count: rec.count || 1, mask: null, shape: null, contours: null, key: '', aspect: 1 };
+      var url = rec.blob ? URL.createObjectURL(rec.blob) : rec.data;
+      var item = { img: null, url: url, file: rec.blob || null, count: rec.count || 1, mask: null, shape: null, contours: null, key: '', aspect: 1 };
       var im = new Image();
       im.onload = function () {
         item.img = im;
@@ -3461,7 +3529,7 @@ var qrcode = function() {
         if (--pending === 0) { renderRows(); renderPresets(); update(); }
       };
       im.onerror = function () { if (--pending === 0) { renderRows(); update(); } };
-      im.src = rec.data;
+      im.src = url;
     });
     if (!sheet.items.length) { renderRows(); update(); }
   }
@@ -3530,8 +3598,7 @@ var qrcode = function() {
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
       var want = state.mode === 'size' ? Infinity : Math.max(1, it.count || 1);
-      var content = layoutContent(grid.boxW, grid.boxH, state.cutStyle, state.white, hasQR(), hasText(), state.textMm);
-      var art = StickerEngine.fitArt(content.art, it.aspect, 0, 'rect');
+      var art = artRect(grid.boxW, grid.boxH, it);
       if (!art) continue;
       for (var k = 0; k < want && slot < grid.cells.length; k++, slot++) {
         plan.push({ item: it, cell: grid.cells[slot], art: art });
@@ -3669,13 +3736,15 @@ var qrcode = function() {
   // ---------- export ----------
   function boxCanvas(item) {
     var g = state.grid;
-    var dpi = 300 / 25.4;
-    var scale = Math.min(dpi, item.img.naturalWidth / Math.max(1, g.boxW * 0.6));
-    scale = Math.max(scale, 4);
+    // full resolution of the uploaded picture, never below 300 dpi, capped at 1200 dpi
+    var art = artRect(g.boxW, g.boxH, item);
+    var artW = art ? Math.min(art.w, g.boxW) : g.boxW;
+    var native = item.img.naturalWidth / Math.max(0.1, artW);   // px per mm the picture can fill
+    var scale = Math.max(300 / 25.4, Math.min(native, 1200 / 25.4));
     var W = Math.max(1, Math.round(g.boxW * scale));
     var H = Math.max(1, Math.round(g.boxH * scale));
-    if (W > 3000 || H > 3000) {
-      var k = 3000 / Math.max(W, H);
+    if (W > 4200 || H > 4200) {
+      var k = 4200 / Math.max(W, H);
       W = Math.round(W * k); H = Math.round(H * k);
     }
     var c = document.createElement('canvas');
@@ -3771,7 +3840,7 @@ var qrcode = function() {
 
   els.btnPng.addEventListener('click', function () {
     if (!state.plan.length) return;
-    var c = sheetCanvas(150);
+    var c = sheetCanvas(300);
     c.toBlob(function (b) { if (b) download(b, 'stickers-' + state.plan.length + '.png'); }, 'image/png');
   });
 
