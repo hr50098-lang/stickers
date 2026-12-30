@@ -152,9 +152,10 @@
         </div>
       </div>
       <div class="two">
-        <div><label for="margin">الهامش (مم)</label><input id="margin" type="number" inputmode="decimal" min="0" max="50" step="1" value="8"></div>
-        <div><label for="gap">المسافة بين الاستيكرات (مم)</label><input id="gap" type="number" inputmode="decimal" min="0" max="50" step="1" value="3"></div>
+        <div><label for="margin">الهامش (مم)</label><input id="margin" type="number" inputmode="decimal" min="0" max="50" step="1" value="5"></div>
+        <div><label for="gap">المسافة بين الاستيكرات (مم)</label><input id="gap" type="number" inputmode="decimal" min="0" max="50" step="1" value="2"></div>
       </div>
+      <div><label for="white">الإطار الأبيض حول الشكل (مم)</label><input id="white" type="number" inputmode="decimal" min="0" max="10" step="0.5" value="1"></div>
       <label class="check">خطوط القص <input id="cut" type="checkbox" checked></label>
     </div>
   </details>
@@ -182,14 +183,15 @@
 
   /* opt = {
        paper: 'A4'|'A3', landscape: bool,
-       margin: mm, gap: mm,
+       margin: mm, gap: mm, white: mm (white frame around the artwork),
        imgW, imgH: natural pixel size (for aspect only),
        mode: 'count'|'size',
        count: N,            // mode 'count'
-       sizeW, sizeH: mm     // mode 'size'
+       sizeW, sizeH: mm     // mode 'size' (the sticker box, white frame included)
      }
-     returns { paperW, paperH, stickerW, stickerH, cols, rows, count,
-               cells:[{x,y,w,h}], images:[{x,y,w,h}] }  (top-left origin, mm) */
+     returns { paperW, paperH, boxW, boxH, cols, rows, count,
+               cells:[{x,y,w,h}],   // sticker boxes (white frame included)
+               arts:[{x,y,w,h}] }   // where the picture itself sits inside each box */
   function computeLayout(opt) {
     var p = PAPERS[opt.paper] || PAPERS.A4;
     var paperW = opt.landscape ? p.h : p.w;
@@ -197,13 +199,15 @@
 
     var margin = Math.max(0, Number(opt.margin) || 0);
     var gap = Math.max(0, Number(opt.gap) || 0);
+    var white = Math.max(0, Number(opt.white) || 0);
     var W = paperW - 2 * margin;
     var H = paperH - 2 * margin;
     if (W <= 0 || H <= 0) return null;
 
     var aspect = (opt.imgW > 0 && opt.imgH > 0) ? opt.imgW / opt.imgH : 1;
+    var pad = 2 * white;                 // white frame on both sides
 
-    var cols, rows, cellW, cellH, stickerW, stickerH, count, used;
+    var cols, rows, boxW, boxH, count, used;
 
     if (opt.mode === 'count') {
       count = Math.max(1, Math.round(Number(opt.count) || 1));
@@ -212,71 +216,269 @@
         var r = Math.ceil(count / c);
         var cw = (W - (c - 1) * gap) / c;
         var ch = (H - (r - 1) * gap) / r;
-        if (cw <= 0 || ch <= 0) continue;
-        var w, h;
-        if (cw / ch > aspect) { h = ch; w = ch * aspect; } else { w = cw; h = cw / aspect; }
-        if (w <= 0 || h <= 0) continue;
-        var area = w * h;
+        var aw = Math.min(cw - pad, (ch - pad) * aspect);
+        if (!(aw > 0.1)) continue;
+        var ah = aw / aspect;
+        var bw = aw + pad, bh = ah + pad;
+        var area = bw * bh;
         var exact = (c * r === count) ? 1 : 0;
         if (!best || area > best.area + 1e-9 || (Math.abs(area - best.area) <= 1e-9 && exact > best.exact)) {
-          best = { cols: c, rows: r, w: w, h: h, area: area, exact: exact };
+          best = { cols: c, rows: r, bw: bw, bh: bh, area: area, exact: exact };
         }
       }
       if (!best) return null;
       cols = best.cols; rows = best.rows;
-      cellW = best.w; cellH = best.h;      // sticker is the image, cell is the same box
-      stickerW = best.w; stickerH = best.h;
+      boxW = best.bw; boxH = best.bh;
       used = count;
     } else {
-      stickerW = Number(opt.sizeW) || 0;
-      stickerH = Number(opt.sizeH) || 0;
-      if (stickerW <= 0 || stickerH <= 0) return null;
-      cols = Math.floor((W + gap) / (stickerW + gap));
-      rows = Math.floor((H + gap) / (stickerH + gap));
-      if (cols < 1 || rows < 1) return { paperW: paperW, paperH: paperH, cols: 0, rows: 0, count: 0, cells: [], images: [], stickerW: stickerW, stickerH: stickerH, cellW: stickerW, cellH: stickerH, tooBig: true };
-      cellW = stickerW; cellH = stickerH;
+      boxW = Number(opt.sizeW) || 0;
+      boxH = Number(opt.sizeH) || 0;
+      if (boxW <= 0 || boxH <= 0) return null;
+      cols = Math.floor((W + gap) / (boxW + gap));
+      rows = Math.floor((H + gap) / (boxH + gap));
+      if (cols < 1 || rows < 1) {
+        return { paperW: paperW, paperH: paperH, cols: 0, rows: 0, count: 0, cells: [], arts: [],
+                 boxW: boxW, boxH: boxH, tooBig: true };
+      }
       used = cols * rows;
       count = used;
     }
 
-    var gridW = cols * cellW + (cols - 1) * gap;
-    var gridH = rows * cellH + (rows - 1) * gap;
+    var gridW = cols * boxW + (cols - 1) * gap;
+    var gridH = rows * boxH + (rows - 1) * gap;
     var x0 = (paperW - gridW) / 2;
     var y0 = (paperH - gridH) / 2;
 
-    var cells = [], images = [];
+    // picture size inside a box, proportions kept
+    var aw = Math.min(boxW - pad, (boxH - pad) * aspect);
+    var ah = aw / aspect;
+    if (!(aw > 0.1)) return null;
+
+    var cells = [], arts = [];
     for (var i = 0; i < used; i++) {
       var cc = i % cols, rr = Math.floor(i / cols);
       var xoff = 0;
       if (opt.mode === 'count' && rr === rows - 1) {
         var k = used - (rows - 1) * cols;      // items in a short last row
-        if (k > 0 && k < cols) xoff = (cols - k) * (cellW + gap) / 2;
+        if (k > 0 && k < cols) xoff = (cols - k) * (boxW + gap) / 2;
       }
-      var cx = x0 + cc * (cellW + gap) + xoff;
-      var cy = y0 + rr * (cellH + gap);
-      cells.push({ x: round3(cx), y: round3(cy), w: round3(cellW), h: round3(cellH) });
-      if (opt.mode === 'count') {
-        images.push({ x: round3(cx), y: round3(cy), w: round3(cellW), h: round3(cellH) });
-      } else {
-        // fit the picture inside the cell, keeping its proportions
-        var iw, ih;
-        if (cellW / cellH > aspect) { ih = cellH; iw = cellH * aspect; } else { iw = cellW; ih = cellW / aspect; }
-        images.push({
-          x: round3(cx + (cellW - iw) / 2),
-          y: round3(cy + (cellH - ih) / 2),
-          w: round3(iw), h: round3(ih)
-        });
-      }
+      var cx = x0 + cc * (boxW + gap) + xoff;
+      var cy = y0 + rr * (boxH + gap);
+      cells.push({ x: round3(cx), y: round3(cy), w: round3(boxW), h: round3(boxH) });
+      arts.push({
+        x: round3(cx + (boxW - aw) / 2),
+        y: round3(cy + (boxH - ah) / 2),
+        w: round3(aw), h: round3(ah)
+      });
     }
 
     return {
       paperW: paperW, paperH: paperH,
-      cellW: round3(cellW), cellH: round3(cellH),
-      stickerW: round3(stickerW), stickerH: round3(stickerH),
+      boxW: round3(boxW), boxH: round3(boxH),
+      artW: round3(aw), artH: round3(ah),
       cols: cols, rows: rows, count: cells.length,
-      cells: cells, images: images,
+      cells: cells, arts: arts,
       tooBig: false
     };
+  }
+
+  // ---- morphological closing: bridges parts that belong to one sticker ----
+  function closeMask(alpha, w, h, B) {
+    var n = w * h, i, x, y;
+    var bin = new Uint8ClampedArray(n);
+    for (i = 0; i < n; i++) bin[i] = alpha[i] > 40 ? 1 : 0;
+    var r = Math.max(1, Math.round(B));
+    var tmp = new Uint8ClampedArray(n), out = new Uint8ClampedArray(n);
+    // dilate horizontally
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        var mx = 0;
+        for (var k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) {
+          if (bin[y * w + k]) { mx = 1; break; }
+        }
+        tmp[y * w + x] = mx;
+      }
+    }
+    // dilate vertically
+    for (x = 0; x < w; x++) {
+      for (y = 0; y < h; y++) {
+        var my = 0;
+        for (var k2 = Math.max(0, y - r); k2 <= Math.min(h - 1, y + r); k2++) {
+          if (tmp[k2 * w + x]) { my = 1; break; }
+        }
+        out[y * w + x] = my;
+      }
+    }
+    // erode horizontally
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        var mn = 1;
+        for (var k3 = Math.max(0, x - r); k3 <= Math.min(w - 1, x + r); k3++) {
+          if (!out[y * w + k3]) { mn = 0; break; }
+        }
+        tmp[y * w + x] = mn;
+      }
+    }
+    // erode vertically
+    for (x = 0; x < w; x++) {
+      for (y = 0; y < h; y++) {
+        var mn2 = 1;
+        for (var k4 = Math.max(0, y - r); k4 <= Math.min(h - 1, y + r); k4++) {
+          if (!tmp[k4 * w + x]) { mn2 = 0; break; }
+        }
+        out[y * w + x] = mn2 ? 255 : 0;
+      }
+    }
+    return out;
+  }
+
+  // ---- contour tracing (alpha -> smooth outline, padded by radius) ------
+  // alpha: Uint8ClampedArray of w*h (0..255). Returns polylines in 0..1 of the
+  // padded canvas (w+2r) x (h+2r).
+  function traceContours(alpha, w, h, m) {
+    var r = Math.max(1, Math.round(m));
+    var PW = w + 2 * r, PH = h + 2 * r;
+    var bin = new Float32Array(PW * PH);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        bin[(y + r) * PW + (x + r)] = alpha[y * w + x] > 40 ? 1 : 0;
+      }
+    }
+    // separable box blur; the iso-line at level T sits m px outside the edge
+    var R = Math.max(1, Math.round(2 * m));
+    R = Math.min(R, Math.floor(Math.min(PW, PH) / 4));
+    var T = (R + 0.5 - m) / (2 * R + 1);
+    var tmp = new Float32Array(PW * PH), field = new Float32Array(PW * PH);
+    var win = 2 * R + 1, i, xx, yy, sum, acc;
+    for (y = 0; y < PH; y++) {
+      sum = 0;
+      for (x = -R; x <= R; x++) sum += bin[y * PW + Math.min(PW - 1, Math.max(0, x))];
+      for (x = 0; x < PW; x++) {
+        tmp[y * PW + x] = sum / win;
+        sum -= bin[y * PW + Math.min(PW - 1, Math.max(0, x - R))];
+        sum += bin[y * PW + Math.min(PW - 1, Math.max(0, x + R + 1))];
+      }
+    }
+    for (x = 0; x < PW; x++) {
+      sum = 0;
+      for (y = -R; y <= R; y++) sum += tmp[Math.min(PH - 1, Math.max(0, y)) * PW + x];
+      for (y = 0; y < PH; y++) {
+        field[y * PW + x] = sum / win;
+        sum -= tmp[Math.min(PH - 1, Math.max(0, y - R)) * PW + x];
+        sum += tmp[Math.min(PH - 1, Math.max(0, y + R + 1)) * PW + x];
+      }
+    }
+
+    // marching squares at 0.5
+    var segs = [];
+    function interp(v1, v2) { return (T - v1) / (v2 - v1); }
+    for (y = 0; y < PH - 1; y++) {
+      for (x = 0; x < PW - 1; x++) {
+        var a = field[y * PW + x], b = field[y * PW + x + 1];
+        var c = field[(y + 1) * PW + x + 1], d = field[(y + 1) * PW + x];
+        var idx = (a >= T ? 8 : 0) | (b >= T ? 4 : 0) | (c >= T ? 2 : 0) | (d >= T ? 1 : 0);
+        if (idx === 0 || idx === 15) continue;
+        var t, l, r_, btm;   // points on top, left, right, bottom edges
+        if (idx !== 0) {
+          t = { x: x + interp(a, b), y: y };
+          l = { x: x, y: y + interp(a, d) };
+          r_ = { x: x + 1, y: y + interp(b, c) };
+          btm = { x: x + interp(d, c), y: y + 1 };
+        }
+        switch (idx) {
+          case 1: case 14: segs.push([l, btm]); break;
+          case 2: case 13: segs.push([btm, r_]); break;
+          case 3: case 12: segs.push([l, r_]); break;
+          case 4: case 11: segs.push([t, r_]); break;
+          case 6: case 9: segs.push([t, btm]); break;
+          case 7: case 8: segs.push([l, t]); break;
+          case 5: segs.push([l, t]); segs.push([btm, r_]); break;
+          case 10: segs.push([t, r_]); segs.push([l, btm]); break;
+        }
+      }
+    }
+
+    // stitch segments into polylines (either orientation chains)
+    var key = function (p) { return Math.round(p.x * 32) + ',' + Math.round(p.y * 32); };
+    var at = {}, used = {}, lines = [];
+    for (i = 0; i < segs.length; i++) {
+      var k0 = key(segs[i][0]), k1 = key(segs[i][1]);
+      (at[k0] = at[k0] || []).push(i);
+      (at[k1] = at[k1] || []).push(i);
+    }
+    for (i = 0; i < segs.length; i++) {
+      if (used[i]) continue;
+      var line = [segs[i][0], segs[i][1]];
+      used[i] = 1;
+      var guard = 0;
+      while (guard++ < 40000) {
+        var end = line[line.length - 1];
+        var prev = line.length > 1 ? line[line.length - 2] : null;
+        var cands = at[key(end)] || [];
+        var nxt = -1, bestScore = -2;
+        var ddx = prev ? end.x - prev.x : 0, ddy = prev ? end.y - prev.y : 0;
+        var dl = Math.sqrt(ddx * ddx + ddy * ddy) || 1;
+        for (var q = 0; q < cands.length; q++) {
+          var j = cands[q];
+          if (used[j]) continue;
+          var other = key(segs[j][0]) === key(end) ? segs[j][1] : segs[j][0];
+          var ex = other.x - end.x, ey = other.y - end.y;
+          var el = Math.sqrt(ex * ex + ey * ey) || 1;
+          var score = (ddx * ex + ddy * ey) / (dl * el);
+          if (score > bestScore) { bestScore = score; nxt = j; }
+        }
+        if (nxt < 0) break;
+        used[nxt] = 1;
+        if (key(segs[nxt][0]) === key(end)) line.push(segs[nxt][1]);
+        else line.push(segs[nxt][0]);
+      }
+      if (line.length > 4) lines.push(line);
+    }
+
+    // simplify (Douglas-Peucker) and normalise
+    var tol = Math.max(0.35, Math.min(PW, PH) / 700);
+    var out = [];
+    for (i = 0; i < lines.length; i++) {
+      var pts = simplify(lines[i], tol);
+      if (pts.length < 4) continue;
+      var norm = [];
+      for (var j = 0; j < pts.length; j++) {
+        norm.push({ x: +(pts[j].x / PW).toFixed(5), y: +(pts[j].y / PH).toFixed(5) });
+      }
+      out.push(norm);
+    }
+    // drop specks, keep the biggest few outlines only
+    out.sort(function (p1, p2) { return p2.length - p1.length; });
+    return out.slice(0, 6);
+  }
+
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts;
+    var keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    var stack = [[0, pts.length - 1]];
+    var tol2 = tol * tol;
+    while (stack.length) {
+      var seg = stack.pop(), a = seg[0], b = seg[1];
+      var maxD = -1, idx = -1;
+      var p1 = pts[a], p2 = pts[b];
+      var dx = p2.x - p1.x, dy = p2.y - p1.y;
+      var len2 = dx * dx + dy * dy;
+      for (var i = a + 1; i < b; i++) {
+        var px = pts[i].x - p1.x, py = pts[i].y - p1.y;
+        var t = len2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / len2)) : 0;
+        var ex = px - t * dx, ey = py - t * dy;
+        var d2 = ex * ex + ey * ey;
+        if (d2 > maxD) { maxD = d2; idx = i; }
+      }
+      if (maxD > tol2 && idx > 0) {
+        keep[idx] = 1;
+        stack.push([a, idx]); stack.push([idx, b]);
+      }
+    }
+    var res = [];
+    for (var k = 0; k < pts.length; k++) if (keep[k]) res.push(pts[k]);
+    return res;
   }
 
   // ---- PDF writing ------------------------------------------------------
@@ -294,28 +496,43 @@
   }
   function f(v) { return (Math.round(v * 1000) / 1000).toString(); }
 
-  /* input = { paperW, paperH (mm), cells, images, jpeg (Uint8Array), imgW, imgH,
-              cutLines: bool, cutLineMm: mm } */
+  /* input = { paperW, paperH (mm), cells, images, jpeg, imgW, imgH,
+              cutLines: bool, cutLineMm: mm, paths: [[{x,y} in 0..1 of the box]] } */
   function buildPdf(input) {
     var PW = input.paperW * PT_PER_MM;
     var PH = input.paperH * PT_PER_MM;
     var cut = input.cutLines !== false;
     var lineW = (input.cutLineMm || 0.15) * PT_PER_MM;
-
     var cs = '';
-    for (var j = 0; j < input.images.length; j++) {
+    var i, j;
+
+    for (j = 0; j < input.images.length; j++) {
       var im = input.images[j];
       var ix = im.x * PT_PER_MM;
       var iy = (input.paperH - im.y - im.h) * PT_PER_MM;
       cs += 'q ' + f(im.w * PT_PER_MM) + ' 0 0 ' + f(im.h * PT_PER_MM) + ' ' + f(ix) + ' ' + f(iy) + ' cm /Im0 Do Q\n';
     }
-    if (cut && input.cells && input.cells.length) {
-      cs += 'q 0.6 G ' + f(lineW) + ' w\n';
-      for (var i = 0; i < input.cells.length; i++) {
+
+    if (cut) {
+      cs += 'q 0.6 G ' + f(lineW) + ' w 1 J 1 j\n';
+      var paths = input.paths && input.paths.length ? input.paths : null;
+      for (i = 0; i < input.cells.length; i++) {
         var c = input.cells[i];
-        var x = c.x * PT_PER_MM;
-        var y = (input.paperH - c.y - c.h) * PT_PER_MM;
-        cs += f(x) + ' ' + f(y) + ' ' + f(c.w * PT_PER_MM) + ' ' + f(c.h * PT_PER_MM) + ' re S\n';
+        if (paths) {
+          for (j = 0; j < paths.length; j++) {
+            var pts = paths[j];
+            for (var k = 0; k < pts.length; k++) {
+              var px = (c.x + pts[k].x * c.w) * PT_PER_MM;
+              var py = (input.paperH - (c.y + pts[k].y * c.h)) * PT_PER_MM;
+              cs += f(px) + ' ' + f(py) + (k === 0 ? ' m ' : ' l ');
+            }
+            cs += 'h S\n';
+          }
+        } else {
+          var x = c.x * PT_PER_MM;
+          var y = (input.paperH - c.y - c.h) * PT_PER_MM;
+          cs += f(x) + ' ' + f(y) + ' ' + f(c.w * PT_PER_MM) + ' ' + f(c.h * PT_PER_MM) + ' re S\n';
+        }
       }
       cs += 'Q\n';
     }
@@ -338,24 +555,27 @@
     var chunks = [bytesOf(head)];
     var offset = head.length;
     var offsets = [];
-    for (var k = 1; k <= 5; k++) {
-      offsets[k] = offset;
-      var pre = bytesOf(k + ' 0 obj\n');
+    for (var m = 1; m <= 5; m++) {
+      offsets[m] = offset;
+      var pre = bytesOf(m + ' 0 obj\n');
       var post = bytesOf('\nendobj\n');
-      chunks.push(pre, objs[k], post);
-      offset += pre.length + objs[k].length + post.length;
+      chunks.push(pre, objs[m], post);
+      offset += pre.length + objs[m].length + post.length;
     }
     var xrefStart = offset;
     var xref = 'xref\n0 6\n0000000000 65535 f \n';
-    for (var m = 1; m <= 5; m++) {
-      xref += ('0000000000' + offsets[m]).slice(-10) + ' 00000 n \n';
+    for (var n = 1; n <= 5; n++) {
+      xref += ('0000000000' + offsets[n]).slice(-10) + ' 00000 n \n';
     }
     xref += 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xrefStart + '\n%%EOF\n';
     chunks.push(bytesOf(xref));
     return concat(chunks);
   }
 
-  return { computeLayout: computeLayout, buildPdf: buildPdf, PAPERS: PAPERS, PT_PER_MM: PT_PER_MM };
+  return {
+    computeLayout: computeLayout, buildPdf: buildPdf, traceContours: traceContours, closeMask: closeMask,
+    PAPERS: PAPERS, PT_PER_MM: PT_PER_MM
+  };
 });
 
 </script>
@@ -370,14 +590,20 @@
     img: null,
     mode: 'count',
     count: 20,
-    sizeW: 5,      // centimetres in the UI
+    sizeW: 5,          // centimetres in the UI
     sizeH: 3,
     paper: 'A4',
     landscape: false,
-    margin: 8,
-    gap: 3,
+    margin: 5,         // mm
+    gap: 2,            // mm
+    white: 1,          // mm white frame around the artwork
     cut: true,
-    lay: null
+    lay: null,
+    mask: null,        // {alpha, w, h} of the uploaded picture
+    hasAlpha: false,
+    shape: null,       // closed alpha mask used for the die-cut line
+    contours: null,    // polylines in 0..1 of the sticker box
+    contourKey: ''
   };
 
   var els = {
@@ -386,7 +612,7 @@
     count: $('count'), sw: $('sw'), sh: $('sh'),
     sum: $('sum'), sub: $('sub'), cv: $('cv'), empty: $('empty'),
     paperSeg: $('paperSeg'), orientSeg: $('orientSeg'),
-    margin: $('margin'), gap: $('gap'), cut: $('cut'),
+    margin: $('margin'), gap: $('gap'), white: $('white'), cut: $('cut'),
     btnPdf: $('btnPdf'), btnPrint: $('btnPrint')
   };
 
@@ -407,13 +633,41 @@
     var im = new Image();
     im.onload = function () {
       state.img = im;
+      state.mask = null; state.shape = null; state.contourKey = '';
       els.thumbImg.src = url;
       els.ph.hidden = true;
       els.thumb.hidden = false;
+      readMask();
       update();
     };
     im.onerror = function () { URL.revokeObjectURL(url); };
     im.src = url;
+  }
+
+  // alpha mask of the picture, at a size small enough to trace quickly
+  function readMask() {
+    var im = state.img;
+    if (!im) return;
+    var long = Math.max(im.naturalWidth, im.naturalHeight);
+    var scale = Math.min(1, 520 / long);
+    var w = Math.max(1, Math.round(im.naturalWidth * scale));
+    var h = Math.max(1, Math.round(im.naturalHeight * scale));
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var x = c.getContext('2d');
+    x.drawImage(im, 0, 0, w, h);
+    var data;
+    try { data = x.getImageData(0, 0, w, h).data; } catch (e) { state.mask = null; state.hasAlpha = false; return; }
+    var alpha = new Uint8ClampedArray(w * h);
+    var anyClear = false;
+    for (var i = 0, p = 3; i < alpha.length; i++, p += 4) {
+      alpha[i] = data[p];
+      if (data[p] < 240) anyClear = true;
+    }
+    state.mask = { alpha: alpha, w: w, h: h };
+    state.hasAlpha = anyClear;
+    // close small gaps so parts of one logo (icon + text) form a single sticker
+    state.shape = anyClear ? StickerEngine.closeMask(alpha, w, h, Math.round(0.06 * Math.max(w, h))) : null;
   }
 
   els.drop.addEventListener('click', function () { els.file.click(); });
@@ -457,7 +711,7 @@
     update();
   });
 
-  ['count', 'sw', 'sh', 'margin', 'gap'].forEach(function (k) {
+  ['count', 'sw', 'sh', 'margin', 'gap', 'white'].forEach(function (k) {
     els[k].addEventListener('input', function () {
       var v = num(els[k]);
       if (k === 'count') { if (v && v >= 1) state.count = Math.min(200, Math.round(v)); }
@@ -465,6 +719,7 @@
       else if (k === 'sh') { if (v && v >= 0.5) state.sizeH = v; }
       else if (k === 'margin') { if (v !== null && v >= 0) state.margin = v; }
       else if (k === 'gap') { if (v !== null && v >= 0) state.gap = v; }
+      else if (k === 'white') { if (v !== null && v >= 0) state.white = v; }
       update();
     });
   });
@@ -483,7 +738,7 @@
 
     var lay = StickerEngine.computeLayout({
       paper: state.paper, landscape: state.landscape,
-      margin: state.margin, gap: state.gap,
+      margin: state.margin, gap: state.gap, white: state.white,
       imgW: state.img.naturalWidth, imgH: state.img.naturalHeight,
       mode: state.mode, count: state.count,
       sizeW: state.sizeW * 10, sizeH: state.sizeH * 10
@@ -498,10 +753,28 @@
       return;
     }
 
-    els.sum.textContent = fmt(lay.count) + ' استيكر · ' + cm(lay.stickerW) + ' × ' + cm(lay.stickerH) + ' سم';
+    els.sum.textContent = fmt(lay.count) + ' استيكر · ' + cm(lay.boxW) + ' × ' + cm(lay.boxH) + ' سم';
     els.sub.textContent = fmt(lay.cols) + ' في العرض × ' + fmt(lay.rows) + ' في الطول';
     els.btnPdf.disabled = false; els.btnPrint.disabled = false;
+    updateContours(lay);
     draw(lay);
+  }
+
+  // white frame > 0 and a picture with a transparent background -> die-cut outline
+  function updateContours(lay) {
+    if (!(state.white > 0) || !state.hasAlpha || !state.mask) {
+      state.contours = null; state.contourKey = ''; return;
+    }
+    var key = [state.white, Math.round(lay.artW * 10), state.mask.w, state.mask.h].join('|');
+    if (key === state.contourKey && state.contours) return;
+    var rpx = Math.round(state.white / lay.artW * state.mask.w);
+    rpx = Math.max(1, Math.min(rpx, Math.round(state.mask.w / 2)));
+    try {
+      var src = state.shape || state.mask.alpha;
+      var paths = StickerEngine.traceContours(src, state.mask.w, state.mask.h, rpx);
+      state.contours = (paths && paths.length) ? paths : null;
+      state.contourKey = key;
+    } catch (e) { state.contours = null; state.contourKey = ''; }
   }
 
   function draw(lay) {
@@ -523,17 +796,32 @@
     x.fillStyle = '#fff';
     x.fillRect(0, 0, w, h);
 
-    for (var i = 0; i < lay.images.length; i++) {
-      var im = lay.images[i];
-      x.drawImage(state.img, im.x * scale, im.y * scale, im.w * scale, im.h * scale);
+    var i, j;
+    for (i = 0; i < lay.arts.length; i++) {
+      var a = lay.arts[i];
+      x.drawImage(state.img, a.x * scale, a.y * scale, a.w * scale, a.h * scale);
     }
     if (state.cut) {
-      x.strokeStyle = 'rgba(16,20,24,.28)';
+      x.strokeStyle = 'rgba(16,20,24,.34)';
       x.lineWidth = 1;
-      for (var j = 0; j < lay.cells.length; j++) {
-        var c = lay.cells[j];
-        x.strokeRect(Math.round(c.x * scale) + .5, Math.round(c.y * scale) + .5,
-          Math.round(c.w * scale), Math.round(c.h * scale));
+      for (i = 0; i < lay.cells.length; i++) {
+        var c = lay.cells[i];
+        if (state.contours) {
+          for (j = 0; j < state.contours.length; j++) {
+            var pts = state.contours[j];
+            x.beginPath();
+            for (var k = 0; k < pts.length; k++) {
+              var px = (c.x + pts[k].x * c.w) * scale;
+              var py = (c.y + pts[k].y * c.h) * scale;
+              if (k === 0) x.moveTo(px, py); else x.lineTo(px, py);
+            }
+            x.closePath();
+            x.stroke();
+          }
+        } else {
+          x.strokeRect(Math.round(c.x * scale) + .5, Math.round(c.y * scale) + .5,
+            Math.round(c.w * scale), Math.round(c.h * scale));
+        }
       }
     }
   }
@@ -541,22 +829,31 @@
   window.addEventListener('resize', function () { if (state.lay) draw(state.lay); });
 
   // ---------- PDF ----------
+  // one picture for the whole sticker box: white margin baked in, artwork centred
   function exportCanvas() {
     var lay = state.lay;
-    var needW = Math.ceil(lay.stickerW / 25.4 * 300);
-    var srcW = state.img.naturalWidth, srcH = state.img.naturalHeight;
-    var targetW = Math.min(Math.max(needW, 240), 2400, srcW);
-    targetW = Math.max(1, Math.round(targetW));
-    var targetH = Math.max(1, Math.round(targetW * srcH / srcW));
-
+    var art = lay.arts[0], cell = lay.cells[0];
+    var srcW = state.img.naturalWidth;
+    var dpi = 300 / 25.4;
+    var scale = Math.min(dpi, srcW / Math.max(1, art.w));
+    scale = Math.max(scale, 4);
+    var W = Math.max(1, Math.round(lay.boxW * scale));
+    var H = Math.max(1, Math.round(lay.boxH * scale));
+    if (W > 3000 || H > 3000) {
+      var k = 3000 / Math.max(W, H);
+      W = Math.round(W * k); H = Math.round(H * k);
+    }
     var c = document.createElement('canvas');
-    c.width = targetW; c.height = targetH;
+    c.width = W; c.height = H;
     var x = c.getContext('2d');
     x.fillStyle = '#fff';
-    x.fillRect(0, 0, targetW, targetH);
+    x.fillRect(0, 0, W, H);
     x.imageSmoothingEnabled = true;
     x.imageSmoothingQuality = 'high';
-    x.drawImage(state.img, 0, 0, targetW, targetH);
+    var sx = W / lay.boxW, sy = H / lay.boxH;
+    x.drawImage(state.img,
+      (art.x - cell.x) * sx, (art.y - cell.y) * sy,
+      art.w * sx, art.h * sy);
     return c;
   }
 
@@ -570,12 +867,13 @@
   function buildBlob() {
     var lay = state.lay;
     var c = exportCanvas();
-    var jpeg = bytesFromDataUrl(c.toDataURL('image/jpeg', 0.92));
+    var jpeg = bytesFromDataUrl(c.toDataURL('image/jpeg', 0.94));
     var bytes = StickerEngine.buildPdf({
       paperW: lay.paperW, paperH: lay.paperH,
-      cells: lay.cells, images: lay.images,
+      cells: lay.cells, images: lay.cells,
       jpeg: jpeg, imgW: c.width, imgH: c.height,
-      cutLines: state.cut
+      cutLines: state.cut,
+      paths: state.cut ? state.contours : null
     });
     return new Blob([bytes], { type: 'application/pdf' });
   }
@@ -599,28 +897,35 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   });
 
-  // ---------- self-test hook: ?d=count:20  or  ?d=size:50x30 ----------
+  // ---------- self-test hook: ?d=count:20 | ?d=size:5x3  (&alpha=1) ----------
   (function demo() {
     var q = new URLSearchParams(location.search);
     var d = q.get('d');
     if (!d) return;
+    var transparent = q.get('alpha') === '1';
     var c = document.createElement('canvas');
     c.width = 900; c.height = 600;
     var x = c.getContext('2d');
-    x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 600);
+    if (!transparent) { x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 600); }
     x.fillStyle = '#0f766e';
-    x.beginPath(); x.arc(300, 300, 190, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(280, 300, 200, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#fff'; x.lineWidth = 16;
+    x.beginPath(); x.arc(280, 300, 130, 0, Math.PI * 2); x.stroke();
     x.fillStyle = '#f8fafc';
-    x.font = 'bold 150px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText('LOGO', 300, 305);
+    x.font = 'bold 110px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('S', 280, 305);
     x.fillStyle = '#0f172a';
-    x.font = 'bold 96px sans-serif'; x.textAlign = 'left';
-    x.fillText('AL SHARQIA', 530, 300);
+    x.font = 'bold 62px sans-serif'; x.textAlign = 'left';
+    x.fillText('AL SHARQIA', 520, 275);
+    x.fillStyle = '#64748b';
+    x.font = '34px sans-serif';
+    x.fillText('PRINTING HOUSE', 522, 330);
     var im = new Image();
     im.onload = function () {
       state.img = im;
       els.thumbImg.src = c.toDataURL('image/png');
       els.ph.hidden = true; els.thumb.hidden = false;
+      readMask();
       var parts = d.split(':');
       if (parts[0] === 'size') {
         var m = (parts[1] || '5x3').split('x');
@@ -640,6 +945,7 @@
     im.src = c.toDataURL('image/png');
   })();
 
+  window.__st = state;   // for self-tests
   update();
 })();
 
